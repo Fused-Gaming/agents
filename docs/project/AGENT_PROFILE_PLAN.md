@@ -73,8 +73,8 @@ Field rules:
 | D2 | `scripts/validate-agents.js` | Checks every profile against the schema, checks uniqueness of `id`, checks `category` against folder, checks `integrity` against the body. Exit code 1 on failure. No new npm dependency (Node >= 14 is the engine floor). |
 | D3 | `scripts/migrate-agent-profiles.js` | One-time migration. Reads the HTML header, builds front matter, moves it to line 1, computes integrity, keeps the body byte-for-byte. Has `--dry-run` and writes a report. |
 | D4 | `scripts/build-agent-index.js` | Generates `docs/reference/agent-index.json` from front matter only. This replaces hand-maintained counts. |
-| D5 | `.swarq/board.json` (created by `swarq board init`, not written by hand) | SWARQ workspace. Milestones and agent slots only, no task state committed until the maintainer decides. |
-| D6 | `docs/project/handoff.md` | Handoff file the swarq-pm skill requires at session start. |
+| D5 | `.swarq/board.json` (created by `swarq board init --name <text> --agents <a,b,c>`, not written by hand) | SWARQ board. Agent slots and milestones only. Task files are written by `board plan`, and the maintainer decides whether they are committed. |
+| D6 | `docs/project/handoff.md` | Handoff file the swarq-pm skill requires at session start. **Do not run `swarq init-workspace` in this repo** (see Phase 0). It would also create `CHANGELOG.md`, `.gitignore`, `.githooks/pre-commit` and set `core.hooksPath`. Write the handoff by hand. |
 | D7 | `docs/reference/SWARQ_INTEGRATION.md` | How a profile maps to a SWARQ task and slot, and the commands to use. |
 | D8 | `CLAUDE.md`, `AGENTS.md`, `CHANGELOG.md`, `package.json` | Updated to the new rules, new scripts (`agents:validate`, `agents:index`) and a version bump. |
 
@@ -83,7 +83,7 @@ The file `docs/project/AGENT_PROFILE_PLAN.md` (this file) is the plan of record.
 ## 5. Mapping to SWARQ
 
 - A profile is a **capability**, not a running agent. The board holds tasks and agent slots, and a slot holds one task at a time.
-- `swarq.role` tells the planner which kind of task a profile can take. A task is created with a `profile` reference (the profile `id`) in its description or metadata. **The exact task-file fields are not verified yet**, because the connector is down and no `.swarq/` exists here. Step 0 below must confirm them before any task is written.
+- `swarq.role` tells the planner which kind of task a profile can take. A task carries its profile reference as a tag, `profile:<id>` (for example `profile:core/coder`). **Verified in Phase 0** with `@h4shed/swarq` 0.9.0 in a scratch board: `board plan` keeps `tags`, `dependsOn`, `points` and `description`, sets `status: todo`, and adds `start` and `due` dates. Epics use `"kind": "epic"` in the plan file, but the task written for a non-epic entry gets `kind: "task"`.
 - Epics: one epic per agent category, with micro-tasks of at most three points each (the swarq-pm convention).
 - Dependencies (`dependsOn`) are used only for real ordering. Migration of the 109 files can run in parallel within a wave.
 - Tasks that need a maintainer decision (see section 7) are planned as `"status": "blocked"` with a note, not decided silently.
@@ -92,9 +92,10 @@ The file `docs/project/AGENT_PROFILE_PLAN.md` (this file) is the plan of record.
 ## 6. Phased plan
 
 **Phase 0: Unblock and confirm (read-only)**
-- Restore the SWARQ connector. Check the error, then retry `swarq_workspace_status`. If it still fails, install `@h4shed/swarq` and use the CLI.
-- Run `swarq board init` in a scratch copy first, to confirm the task file schema and slot model. Record the result in D7.
-- Run D2 in report-only mode on the current repo. This records the baseline failures: line-1 front matter, placeholder integrity, duplicates, any name collisions.
+- Restore the SWARQ connector. **Still failing** (`healthy: false, error: request failed`) after retry. Falling back to the CLI.
+- Install `@h4shed/swarq` 0.9.0 in a scratch directory (not the repo). Maintainers are `supitsj` and `jlucus`; no install-time lifecycle scripts; license PolyForm-Noncommercial-1.0.0; **engines `node >=22`** (the repo's `engines` says `>=14`, so the validator must not depend on the swarq CLI).
+- Probe in scratch: `swarq board init` and `swarq board plan` work as described in section 5. `swarq init-workspace` also works but writes files and git config, so it is not used in this repo. Record in D7.
+- Run a read-only baseline across the 109 files (results in section 11).
 
 **Phase 1: Schema and validator**
 - Write D1 and D2. Test D2 against three fixtures (valid, missing `id`, wrong `category`).
@@ -109,7 +110,7 @@ The file `docs/project/AGENT_PROFILE_PLAN.md` (this file) is the plan of record.
 - Fix the count mismatch (89 vs 109) by making the index the source of truth. Do not hand-edit counts.
 
 **Phase 4: SWARQ wiring**
-- Create D5 (`board init`), D6 and D7.
+- Create D5 (`board init`), write D6 by hand, and create D7.
 - Build the initial plan file from the index (one epic per category). Run `board plan --file`, then `board check` and `board view`.
 - Do not assign or release tasks in this phase unless the maintainer asks.
 
@@ -150,3 +151,37 @@ The file `docs/project/AGENT_PROFILE_PLAN.md` (this file) is the plan of record.
 - [ ] `swarq board check` and `board view` run on the new board
 - [ ] `git diff --check` is clean
 - [ ] CLAUDE.md, AGENTS.md and CHANGELOG.md match the new rules
+
+## 11. Phase 0 results (read-only, 2026-12-28)
+
+**SWARQ**
+- Connector: `swarq_workspace_status` still returns `healthy: false, error: request failed` after retry. The CLI path is used instead.
+- CLI: `@h4shed/swarq` 0.9.0 installed in a scratch directory only. The repo was not touched. Engines `node >=22` (local Node is 22.24.0).
+- `swarq init-workspace` creates `.swarq/board.json`, `CHANGELOG.md`, `release-contract.config.json`, `docs/project/handoff.md`, `.gitignore`, `.githooks/pre-commit`, and sets `core.hooksPath`. It is unsafe in this repo as it stands, because `CHANGELOG.md` and `.gitignore` already exist.
+- `swarq board plan` writes one JSON file per task with `tags`, `dependsOn`, `points`, `description`, `status: todo`, and `start`/`due` dates.
+
+**Baseline across 109 agent files**
+
+| Check | Result |
+| --- | --- |
+| Front matter starts on line 1 | **0 of 109** |
+| Integrity is a real hash | **0 of 109** (all `sha256-AGENT-<slug>` placeholders) |
+| Header `Category` matches folder | 109 of 109 |
+| Duplicate `name` values | **5 names, 10 files**: `backend-dev`, `code-analyzer`, `pr-manager`, `production-validator`, `tdd-london-swarm` |
+| `name` equals filename | Many differ. Examples: `optimization/load-balancer.md` has `name: Load Balancing Coordinator`; `goal/agent.md` has `name: sublinear-goal-planner`; `templates/sparc-coordinator.md` has `name: sparc-coord`. Several `name` values contain spaces or capitals. |
+
+The duplicate names are the most important finding for the `id` scheme. Each pair needs a decision before Phase 2. Pairs:
+- `development/backend/dev-backend-api.md` and `development/dev-backend-api.md`
+- `analysis/code-review/analyze-code-quality.md` and `analysis/analyze-code-quality.md`
+- `templates/github-pr-manager.md` and `github/pr-manager.md`
+- `testing/production-validator.md` and `testing/validation/production-validator.md`
+- `testing/unit/tdd-london-swarm.md` and `testing/tdd-london-swarm.md`
+
+**Corrections to earlier sections**
+- Section 4 and Phase 4 said `swarq board init` creates the workspace. That is correct for `board.json` only. Section 6 Phase 0 is updated to say so.
+- Section 1's count mismatch (89 agents against 109 prompts) is still open.
+
+**Open items before Phase 1**
+1. Decide how to resolve the five duplicate-name pairs. This is a maintainer decision, not something the validator should guess.
+2. Confirm the `id` scheme (decision 1 in section 7).
+3. The validator must not require `@h4shed/swarq`, because that package needs Node 22 and the repo's engine floor is 14.
